@@ -1,0 +1,47 @@
+name: Build EPG digest
+
+# Hourly, because the digest covers now-3h .. now+16h and has to keep
+# surrounding the viewer's "now". It does NOT re-grab the guide — it reuses the
+# guide.xml.gz that the daily "Build EPG guide" workflow publishes, so this run
+# is just a download + parse (~1 min), not the long scrape.
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch: {}
+  # Rebuild straight after the daily grab, so a fresh guide reaches users
+  # without waiting for the next hour tick.
+  workflow_run:
+    workflows: ["Build EPG guide"]
+    types: [completed]
+
+permissions:
+  contents: write
+
+# A slow run must never be overtaken by the next hour's run and publish a
+# staler digest on top of a newer one.
+concurrency:
+  group: epg-digest
+  cancel-in-progress: true
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # No dependencies: the parser uses only built-ins plus the Web
+      # DecompressionStream/TextDecoderStream globals that Node 20+ provides.
+      - name: Build digest.json
+        run: node scripts/build-digest.mjs
+
+      - name: Publish digest.json to the "latest" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest EPG guide
+          files: digest.json
